@@ -1,4 +1,8 @@
+import tzLookup from 'tz-lookup'
+
 const BASE_URL = 'https://api.openweathermap.org'
+const responseCache = new Map()
+const responseMetadata = new WeakMap()
 
 export class WeatherApiError extends Error {
   constructor(message, code, status = null) {
@@ -20,8 +24,19 @@ function getApiKey() {
   return key
 }
 
-async function request(url, signal) {
-  const endpoint = new URL(url).pathname
+async function request(url, signal, forceRefresh = false) {
+  const parsedUrl = new URL(url)
+  const endpoint = parsedUrl.pathname
+  const cacheKeyUrl = new URL(url)
+  cacheKeyUrl.searchParams.delete('appid')
+  const cacheKey = cacheKeyUrl.toString()
+  const cached = responseCache.get(cacheKey)
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+    responseMetadata.set(cached.payload, { isCached: true, fetchedAt: cached.fetchedAt })
+    return cached.payload
+  }
+  if (cached) responseCache.delete(cacheKey)
+
   let response
   try {
     response = await fetch(url, { signal })
@@ -75,6 +90,12 @@ async function request(url, signal) {
     console.warn('[weather-api] malformed successful response', { endpoint, status: response.status, message: 'Expected a JSON object.' })
     throw new WeatherApiError('The weather service returned an unreadable response.', 'MALFORMED_RESPONSE', response.status)
   }
+  const fetchedAt = Date.now()
+  responseMetadata.set(payload, { isCached: false, fetchedAt })
+  const ttl = endpoint.includes('/forecast') || endpoint.includes('/air_pollution') || endpoint.includes('/uvi')
+    ? 5 * 60 * 1000
+    : 60 * 1000
+  responseCache.set(cacheKey, { payload, expiresAt: fetchedAt + ttl, fetchedAt })
   return payload
 }
 
@@ -98,10 +119,26 @@ export async function geocodeCity(city, signal) {
 export async function getWeatherByCity(city, signal) {
   const locations = await geocodeCity(city, signal)
   const location = locations[0]
-  const [current, forecast, airQuality] = await Promise.allSettled([
-    getWeatherByCoordinates(location.lat, location.lon, signal),
-    getWeatherForecast(location.lat, location.lon, signal),
-    getAirQuality(location.lat, location.lon, signal),
+  return getWeatherDataByCoordinates(location.lat, location.lon, signal)
+}
+
+export async function reverseGeocodeCity(lat, lon, signal) {
+  const locations = await request(
+    `${BASE_URL}/geo/1.0/reverse?lat=${lat}&lon=${lon}&limit=1&appid=${encodeURIComponent(getApiKey())}`,
+    signal,
+  )
+  if (!Array.isArray(locations) || !locations[0]) {
+    throw new WeatherApiError('Could not resolve a city name for the current location.', 'GEOCODING_FAILED')
+  }
+  return locations[0]
+}
+
+export async function getWeatherDataByCoordinates(lat, lon, signal, forceRefresh = false) {
+  const [current, forecast, airQuality, uvIndex] = await Promise.allSettled([
+    getWeatherByCoordinates(lat, lon, signal, forceRefresh),
+    getWeatherForecast(lat, lon, signal, forceRefresh),
+    getAirQuality(lat, lon, signal, forceRefresh),
+    getUvIndex(lat, lon, signal, forceRefresh),
   ])
   if (current.status === 'rejected') throw current.reason
   return {
@@ -110,28 +147,39 @@ export async function getWeatherByCity(city, signal) {
     forecastError: forecast.status === 'rejected' ? forecast.reason : null,
     airQuality: airQuality.status === 'fulfilled' ? airQuality.value : null,
     airQualityError: airQuality.status === 'rejected' ? airQuality.reason : null,
+    uvIndex: uvIndex.status === 'fulfilled' ? uvIndex.value : null,
+    uvError: uvIndex.status === 'rejected' ? uvIndex.reason : null,
   }
 }
 
-export async function getWeatherByCoordinates(lat, lon, signal) {
+export async function getWeatherByCoordinates(lat, lon, signal, forceRefresh = false) {
   const data = await request(
     `${BASE_URL}/data/2.5/weather?lat=${lat}&lon=${lon}&units=metric&appid=${encodeURIComponent(getApiKey())}`,
     signal,
+    forceRefresh,
   )
   return normalizeCurrentWeather(data)
 }
 
-export async function getWeatherForecast(lat, lon, signal) {
+export async function getWeatherForecast(lat, lon, signal, forceRefresh = false) {
   const data = await request(
     `${BASE_URL}/data/2.5/forecast?lat=${lat}&lon=${lon}&units=metric&appid=${encodeURIComponent(getApiKey())}`,
     signal,
+    forceRefresh,
   )
-  if (!Array.isArray(data.list)) throw new Error('The forecast response is incomplete.')
+  if (!Array.isArray(data.list)
+    || !Number.isFinite(data.city?.coord?.lat)
+    || !Number.isFinite(data.city?.coord?.lon)) {
+    throw new WeatherApiError('The forecast response is incomplete.', 'MALFORMED_RESPONSE')
+  }
   return {
     timezoneOffset: data.city?.timezone ?? 0,
+    timezoneName: tzLookup(data.city.coord.lat, data.city.coord.lon),
+    ...responseMetadata.get(data),
     entries: data.list.map((entry) => ({
       timestamp: entry.dt,
       temperature: entry.main?.temp,
+      feelsLike: entry.main?.feels_like,
       temperatureMin: entry.main?.temp_min,
       temperatureMax: entry.main?.temp_max,
       humidity: entry.main?.humidity,
@@ -148,17 +196,23 @@ export async function getWeatherForecast(lat, lon, signal) {
   }
 }
 
-export async function getAirQuality(lat, lon, signal) {
+export async function getAirQuality(lat, lon, signal, forceRefresh = false) {
   const data = await request(
     `${BASE_URL}/data/2.5/air_pollution?lat=${lat}&lon=${lon}&appid=${encodeURIComponent(getApiKey())}`,
     signal,
+    forceRefresh,
   )
   const observation = data.list?.[0]
-  if (!observation || typeof observation.main?.aqi !== 'number' || !observation.components) {
+  if (!observation
+    || !Number.isInteger(observation.main?.aqi)
+    || observation.main.aqi < 1
+    || observation.main.aqi > 5
+    || !observation.components) {
     throw new WeatherApiError('The air quality response is incomplete.', 'MALFORMED_RESPONSE')
   }
   return {
     timestamp: observation.dt,
+    ...responseMetadata.get(data),
     index: observation.main.aqi,
     pollutants: {
       pm2_5: observation.components.pm2_5,
@@ -172,15 +226,32 @@ export async function getAirQuality(lat, lon, signal) {
   }
 }
 
+export async function getUvIndex(lat, lon, signal, forceRefresh = false) {
+  const data = await request(
+    `${BASE_URL}/data/2.5/uvi?lat=${lat}&lon=${lon}&appid=${encodeURIComponent(getApiKey())}`,
+    signal,
+    forceRefresh,
+  )
+  if (typeof data.value !== 'number' || typeof data.date !== 'number') {
+    throw new WeatherApiError('The UV index response is incomplete.', 'MALFORMED_RESPONSE')
+  }
+  return { value: data.value, timestamp: data.date, ...responseMetadata.get(data) }
+}
+
 function normalizeCurrentWeather(data) {
-  if (typeof data.main?.temp !== 'number' || !Array.isArray(data.weather)) {
-    throw new Error('The weather response is incomplete.')
+  if (!Number.isFinite(data.main?.temp)
+    || !Array.isArray(data.weather)
+    || !Number.isFinite(data.coord?.lat)
+    || !Number.isFinite(data.coord?.lon)) {
+    throw new WeatherApiError('The weather response is incomplete.', 'MALFORMED_RESPONSE')
   }
   return {
     city: data.name,
     country: data.sys?.country ?? '',
     coordinates: { lat: data.coord?.lat, lon: data.coord?.lon },
+    timezoneName: tzLookup(data.coord.lat, data.coord.lon),
     timestamp: data.dt,
+    ...responseMetadata.get(data),
     timezoneOffset: data.timezone ?? 0,
     temperature: data.main.temp,
     feelsLike: data.main.feels_like,

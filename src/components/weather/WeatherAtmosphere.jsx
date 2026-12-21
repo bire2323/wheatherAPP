@@ -7,6 +7,7 @@ export default function WeatherAtmosphere({ type }) {
           <i /><i /><i />
         </span>
       )}
+      {type === 'fog' && <span className="atmosphere-fog" />}
       {type === 'rain' && <span className="atmosphere-rain" />}
       {type === 'thunderstorm' && <span className="atmosphere-lightning" />}
       {type === 'snow' && <span className="atmosphere-snow"><i /><i /><i /><i /><i /></span>}

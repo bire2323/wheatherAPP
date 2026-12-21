@@ -1,5 +1,6 @@
 import { Activity, RefreshCw } from 'lucide-react'
 import { formatLocalTime } from '../../utils/dateFormatting'
+import DataFreshness from './DataFreshness'
 
 const AQI_CATEGORIES = {
   1: { label: 'Good', advice: 'Air quality is good. Enjoy your usual outdoor activities.', color: '#34a978' },
@@ -18,17 +19,17 @@ const POLLUTANT_LABELS = [
   ['co', 'CO'],
 ]
 
-export default function AirQuality({ data, error, loading, timezoneOffset, onRetry }) {
+export default function AirQuality({ data, error, loading, timezoneOffset, timezoneName, onRetry }) {
   const category = data ? AQI_CATEGORIES[data.index] : null
 
   return (
-    <section>
+    <section className="order-5">
       <div className="mb-4 flex items-end justify-between">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">Environment</p>
           <h2 className="mt-1 text-xl font-bold">Air quality</h2>
         </div>
-        {data?.timestamp && <span className="text-xs muted">Updated {formatLocalTime(data.timestamp, timezoneOffset)}</span>}
+        {data?.timestamp && <span className="text-xs muted">Observed {formatLocalTime(data.timestamp, timezoneOffset, timezoneName)}</span>}
       </div>
 
       {data && category ? (
@@ -58,6 +59,9 @@ export default function AirQuality({ data, error, loading, timezoneOffset, onRet
           <p className="mt-3 text-[11px] leading-4 muted">
             AQI categories follow OpenWeatherMap&apos;s scale; concentrations are provider-reported and are not medical advice.
           </p>
+          <div className="mt-2 border-t border-[var(--border)] pt-2">
+            <DataFreshness label="Air quality" data={data} error={error} />
+          </div>
         </div>
       ) : (
         <div className="weather-card flex flex-wrap items-center justify-between gap-3 rounded-[20px] p-4">

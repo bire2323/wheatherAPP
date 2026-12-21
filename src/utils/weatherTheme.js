@@ -60,6 +60,18 @@ export function getWeatherTheme(weather, mode = 'light') {
         : 'linear-gradient(135deg, rgba(100, 139, 171, 0.98), rgba(155, 180, 199, 0.94))',
     }
   }
+  if (condition.includes('fog') || condition.includes('mist') || condition.includes('haze')) {
+    return {
+      label: 'fog',
+      background: dark
+        ? 'linear-gradient(145deg, #1a2531 0%, #303c49 55%, #46525b 100%)'
+        : 'linear-gradient(145deg, #a5b4bc 0%, #cbd4d6 55%, #e6e9e5 100%)',
+      glow: 'rgba(255, 255, 255, 0.3)',
+      hero: dark
+        ? 'linear-gradient(135deg, rgba(62, 79, 91, 0.98), rgba(96, 112, 121, 0.96))'
+        : 'linear-gradient(135deg, rgba(104, 139, 158, 0.98), rgba(162, 181, 190, 0.95))',
+    }
+  }
   return {
     label: 'clear',
     background: dark

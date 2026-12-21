@@ -1,7 +1,8 @@
 import { formatForecastDate } from '../../utils/dateFormatting'
 import { formatTemperature } from '../../utils/temperature'
+import { formatWindSpeed } from '../../utils/measurementFormatting'
 
-export default function ForecastCard({ day, unit, featured }) {
+export default function ForecastCard({ day, unit, windUnit, featured }) {
   const date = formatForecastDate(day.dateKey)
   const iconUrl = day.icon ? `https://openweathermap.org/img/wn/${day.icon}@2x.png` : null
   return (
@@ -21,6 +22,9 @@ export default function ForecastCard({ day, unit, featured }) {
         {typeof day.totalRainMm === 'number' && day.totalRainMm > 0 && (
           <p className="text-[9px] muted">{day.totalRainMm.toFixed(1)} mm expected</p>
         )}
+        {typeof day.totalSnowMm === 'number' && day.totalSnowMm > 0 && (
+          <p className="text-[9px] muted">{day.totalSnowMm.toFixed(1)} mm snow</p>
+        )}
       </div>
       <div className="flex shrink-0 items-center justify-end gap-1.5 sm:mt-2 sm:w-full sm:justify-center sm:gap-2">
         <span className="text-sm font-bold sm:text-base">{formatTemperature(day.maxTemp, unit)}</span>
@@ -29,7 +33,8 @@ export default function ForecastCard({ day, unit, featured }) {
       <div className="mt-2 hidden w-full justify-center gap-2 text-[10px] muted sm:flex">
         {typeof day.precipitationProbability === 'number' && <span>{Math.round(day.precipitationProbability * 100)}% rain</span>}
         {typeof day.totalRainMm === 'number' && day.totalRainMm > 0 && <span>{day.totalRainMm.toFixed(1)} mm</span>}
-        {typeof day.windSpeed === 'number' && <span>{Math.round(day.windSpeed * 3.6)} km/h wind</span>}
+        {typeof day.totalSnowMm === 'number' && day.totalSnowMm > 0 && <span>{day.totalSnowMm.toFixed(1)} mm snow</span>}
+        {typeof day.windSpeed === 'number' && <span>{formatWindSpeed(day.windSpeed, windUnit)} wind</span>}
       </div>
     </article>
   )

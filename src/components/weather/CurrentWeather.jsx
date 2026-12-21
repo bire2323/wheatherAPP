@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import {
-  Cloud, CloudDrizzle, CloudLightning, CloudRain, CloudSun, Droplets, MapPin, Moon, Snowflake, Sun, Wind,
+  Cloud, CloudDrizzle, CloudLightning, CloudRain, CloudSun, Droplets, MapPin, Moon, Snowflake, Star, Sun, Wind,
 } from 'lucide-react'
 import { formatLocalDate, formatLocalTime } from '../../utils/dateFormatting'
 import { formatTemperature } from '../../utils/temperature'
+import { formatWindSpeed } from '../../utils/measurementFormatting'
+import DataFreshness from './DataFreshness'
 
-export default function CurrentWeather({ weather, unit, lastUpdated, gradient }) {
+export default function CurrentWeather({ weather, unit, windUnit, currentError, gradient, isFavorite, onToggleFavorite }) {
   return (
     <section aria-label={`Current weather in ${weather.city}, ${weather.country}`} className="relative min-h-[370px] overflow-hidden rounded-[28px] px-6 py-7 text-white shadow-[0_24px_55px_rgba(35,72,112,0.22)] md:min-h-[390px] md:px-10 md:py-9"
       style={{ background: gradient }}>
@@ -15,9 +17,14 @@ export default function CurrentWeather({ weather, unit, lastUpdated, gradient })
       <div className="relative z-10">
         <div>
           <p className="flex items-center gap-1.5 text-sm font-medium text-white/85"><MapPin size={14} /> {weather.city}, {weather.country}</p>
-          <h2 className="mt-2 text-[15px] text-white/80">{formatLocalDate(weather.timestamp, weather.timezoneOffset)}</h2>
-          <p className="mt-1 text-sm text-white/75">{formatLocalTime(weather.timestamp, weather.timezoneOffset)} local time</p>
+          <h2 className="mt-2 text-[15px] text-white/80">{formatLocalDate(weather.timestamp, weather.timezoneOffset, weather.timezoneName)}</h2>
+          <p className="mt-1 text-sm text-white/75">{formatLocalTime(weather.timestamp, weather.timezoneOffset, weather.timezoneName)} local time</p>
         </div>
+        <button type="button" onClick={onToggleFavorite} aria-pressed={isFavorite}
+          aria-label={isFavorite ? 'Remove city from favorites' : 'Add city to favorites'}
+          className="absolute right-0 top-0 grid h-10 w-10 place-items-center rounded-xl border border-white/20 bg-white/10 text-white backdrop-blur-md hover:bg-white/20">
+          <Star size={18} fill={isFavorite ? 'currentColor' : 'none'} />
+        </button>
 
         <div className="mt-2 grid grid-cols-[1fr_auto] items-center gap-0 sm:mt-0 md:grid-cols-[1fr_auto]">
           <div className="min-w-0">
@@ -39,15 +46,11 @@ export default function CurrentWeather({ weather, unit, lastUpdated, gradient })
 
         <div className="mt-5 grid grid-cols-3 divide-x divide-white/15 rounded-2xl border border-white/15 bg-slate-950/20 px-2 py-3 text-center backdrop-blur-md sm:mt-6 sm:px-4">
           <QuickMetric label="Humidity" value={typeof weather.humidity === 'number' ? `${weather.humidity}%` : 'Unavailable'} icon={Droplets} />
-          <QuickMetric label="Wind" value={typeof weather.windSpeed === 'number' ? `${Math.round(weather.windSpeed * 3.6)} km/h` : 'Unavailable'} icon={Wind} />
+          <QuickMetric label="Wind" value={formatWindSpeed(weather.windSpeed, windUnit)} icon={Wind} />
           <QuickMetric label="Pressure" value={typeof weather.pressure === 'number' ? `${weather.pressure} hPa` : 'Unavailable'} icon={null} />
         </div>
       </div>
-      {lastUpdated && (
-        <span className="mt-3 block text-right text-[10px] text-white/65">
-          Updated {lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-        </span>
-      )}
+      <DataFreshness label="Current conditions" data={weather} error={currentError} className="mt-3 text-right text-white/65" />
     </section>
   )
 }
